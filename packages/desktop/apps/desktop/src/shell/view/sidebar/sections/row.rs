@@ -400,10 +400,11 @@ fn build_pill(
     // right-aligned to its end and as wide as it reads, handing it to the ✕ under the pointer.
     let meta = if m.active || m.picked { p.muted } else { p.faint };
     let age = m.line2.age.map(AgeBucket::format);
-    let slot_age = if is_editing || drag_count.is_some() { None } else { m.line2.design.slot_age(age.as_deref(), has_status || m.has_draft || m.muted) };
+    let slot_age = if is_editing || drag_count.is_some() { None } else { m.line2.design.slot_age(age.as_deref(), has_status || m.has_draft) };
     // The age ends where a 16 pt status icon centred in the slot would, as on Recent's rows.
     let age_inset = (SLOT - 16.0) * 0.5;
-    let mark_w = slot_age.map_or(SLOT, |a| slot_age_width(a).max(16.0) + age_inset);
+    let muted_with_age = m.muted && slot_age.is_some();
+    let mark_w = slot_age.map_or(SLOT, |a| slot_age_width(a).max(16.0) + age_inset + if muted_with_age { 22.0 } else { 0.0 });
     let tail_extra = if hover_none && has_close && (has_status || slot_age.is_some()) { mark_w + SLOT_GAP } else { 0.0 };
     // `end_clear` keeps the title off the ✕; `mark_clear` off whatever the slot shows at rest.
     let end_clear = END_CLEAR + tail_extra;
@@ -598,7 +599,23 @@ fn build_pill(
             _ => look.swap(a, 1.0, 0.0),
         }
     });
-    let mut pill = pill.children(slot_age);
+    let bell = if muted_with_age {
+        age.as_deref().map(|a| {
+            let end = age_inset + slot_age_width(a).max(16.0) + 6.0
+                + if tail_extra > 0.0 { SLOT_END + SLOT + SLOT_GAP } else { SLOT_END };
+            let bell = cut(el().key("muted-with-age").size(16.0, SLOT).center()
+                .pin(None, Some((super::ROW_H - SLOT) * 0.5), Some(end), None)
+                .child(super::super::pins::muted_mark(p)));
+            match () {
+                _ if tail_extra > 0.0 || !has_close => bell,
+                _ if always_acts => bell.opacity(0.0),
+                _ => look.swap(bell, 1.0, 0.0),
+            }
+        })
+    } else {
+        None
+    };
+    let mut pill = pill.children(slot_age).children(bell);
     pill = if lifted {
         pill.motion(super::GLIDE).elevate(p.floating)
     } else {
@@ -638,7 +655,7 @@ pub(super) fn preview_tab(
             .a11y_hidden()
     });
     let mut wrap = el().w_full().h(row_h).children(stacked).child(built.pill.key("pill").children(built.tail).children(built.acts));
-    if meta.muted {
+    if meta.muted && !(meta.line2.age.is_some() && meta.line2.design.slot_age(Some(""), meta.has_draft).is_some() && drag_count.is_none()) {
         wrap = super::super::pins::marked_slot(wrap, muted_bell(p, two, super::ROW_H), meta.raw_mark);
     }
     wrap
@@ -725,7 +742,7 @@ fn build_tab_row(
         .on_focus_within_change(move |s: &mut App, focused, tx: &mut Tx| {
             sec::on_band_focus(s, &uid, &anchor, focused, tx);
         });
-    if m.muted {
+    if m.muted && !(m.line2.age.is_some() && m.line2.design.slot_age(Some(""), m.has_draft).is_some() && !is_editing) {
         slot = super::super::pins::marked_slot(slot, muted_bell(p, row_h > super::ROW_H, super::REACH + super::ROW_H), m.raw_mark);
     }
     slot = if place.over { slot.raise() } else { slot };
