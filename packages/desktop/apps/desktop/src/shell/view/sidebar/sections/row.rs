@@ -601,11 +601,8 @@ fn build_pill(
     });
     let bell = if muted_with_age {
         age.as_deref().map(|a| {
-            let end = age_inset + slot_age_width(a).max(16.0) + 6.0
-                + if tail_extra > 0.0 { SLOT_END + SLOT + SLOT_GAP } else { SLOT_END };
-            let bell = cut(el().key("muted-with-age").size(16.0, SLOT).center()
-                .pin(None, Some((super::ROW_H - SLOT) * 0.5), Some(end), None)
-                .child(super::super::pins::muted_mark(p)));
+            let end = age_inset + slot_age_width(a).max(16.0) + 6.0 + if tail_extra > 0.0 { SLOT_END + SLOT + SLOT_GAP } else { SLOT_END };
+            let bell = cut(el().key("muted-with-age").size(16.0, SLOT).center().pin(None, Some((super::ROW_H - SLOT) * 0.5), Some(end), None).child(super::super::pins::muted_mark(p)));
             match () {
                 _ if tail_extra > 0.0 || !has_close => bell,
                 _ if always_acts => bell.opacity(0.0),
