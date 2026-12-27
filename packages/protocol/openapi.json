@@ -27241,7 +27241,7 @@
           },
           "exitCode": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
           "sessionID": {
@@ -28260,7 +28260,7 @@
           },
           "exitCode": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": -9007199254740991,
             "maximum": 9007199254740991
           }
         },
@@ -34192,7 +34192,7 @@
               },
               "exitCode": {
                 "type": "integer",
-                "minimum": 0,
+                "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               }
             },
