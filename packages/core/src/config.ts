@@ -92,6 +92,9 @@ export type Options = typeof Options.Type
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Config") {}
 
+/** Whether `Config.layer` attaches filesystem watches and background reload loops. */
+export const Watch = Context.Reference<boolean>("@opencode/Config/Watch", { defaultValue: () => true })
+
 export interface TestInterface extends Interface {
   /** Replaces the entries returned by subsequent entries() calls. */
   readonly setEntries: (entries: Entry[]) => Effect.Effect<void>
@@ -157,6 +160,7 @@ export const layer = (options?: Options) =>
       const processes = yield* AppProcess.Service
       const app = yield* App.Service
       const overrides = yield* FlagResolve.Overrides
+      const watch = yield* Watch
       const integrations = new Map<string, ConfigIntegration.Document>()
       // Integrations set their documents from outside this layer, so their reloads run with its services.
       const context = yield* Effect.context<FSUtil.Service | Global.Service | Location.Service>()
@@ -454,7 +458,7 @@ export const layer = (options?: Options) =>
             ...above,
           ],
           sources: effective,
-          isInput: yield* ConfigWatch.inputs(effective, references),
+          isInput: watch ? yield* ConfigWatch.inputs(effective, references) : () => false,
         }
       })
 
@@ -466,6 +470,7 @@ export const layer = (options?: Options) =>
       const requestReload = PubSub.publish(reloads, undefined).pipe(Effect.asVoid)
       const watched = yield* FiberMap.make<string>()
       const reconcile = Effect.fn("Config.reconcileWatches")(function* (sources: ConfigDiscovery.Sources) {
+        if (!watch) return
         // Config.node builds concurrently with FileSystem.node; skip watching ancestor/global roots when a local
         // location directory is missing so failed Location boots do not subscribe before FileSystem rejects them.
         if (location.workspaceID === undefined && host.available && !(yield* fs.isDir(location.directory))) {
@@ -515,60 +520,64 @@ export const layer = (options?: Options) =>
 
       const reload = () => reloadLock.withPermit(reloadUnlocked())
 
-      // Subscribe eagerly so synchronous watch readiness isn't dropped.
-      const pendingReloads = yield* PubSub.subscribe(reloads)
-      yield* Stream.fromSubscription(pendingReloads).pipe(
-        Stream.debounce(options?.debounce ?? "100 millis"),
-        Stream.runForEach(() =>
-          reload().pipe(Effect.catchCause((cause) => Effect.logError("failed to reload config", { cause }))),
-        ),
-        Effect.forkScoped({ startImmediately: true }),
-      )
-      yield* bus.subscribe(Credential.Event.Switched).pipe(
-        Stream.filterEffect((event) =>
-          wellknown.entries().pipe(
-            Effect.map((entries) => entries.some((entry) => entry.integrationID === event.data.integrationID)),
-            Effect.orElseSucceed(() => false),
+      if (watch) {
+        // Subscribe eagerly so synchronous watch readiness isn't dropped.
+        const pendingReloads = yield* PubSub.subscribe(reloads)
+        yield* Stream.fromSubscription(pendingReloads).pipe(
+          Stream.debounce(options?.debounce ?? "100 millis"),
+          Stream.runForEach(() =>
+            reload().pipe(Effect.catchCause((cause) => Effect.logError("failed to reload config", { cause }))),
           ),
-        ),
-        Stream.runForEach(() =>
-          reload().pipe(Effect.catchCause((cause) => Effect.logError("failed to reload wellknown config", { cause }))),
-        ),
-        Effect.forkScoped({ startImmediately: true }),
-      )
-      const wellknownPolling = yield* FiberHandle.make<void, never>()
-      const wellknownLoop = Effect.gen(function* () {
-        while (wellknown.snapshot().length > 0) {
-          yield* Effect.sleep("10 minutes")
-          if (!wellknown.snapshot().length) return
-          yield* Effect.gen(function* () {
-            const changed = yield* wellknown
-              .refresh()
-              .pipe(
-                Effect.catch((error) =>
-                  Effect.logWarning("failed to refresh wellknown manifests", { error }).pipe(Effect.as(false)),
-                ),
-              )
-            if (!changed) yield* reload()
-          }).pipe(Effect.catchCause((cause) => Effect.logWarning("failed to refresh wellknown config", { cause })))
-        }
-      })
-      const syncWellknownPoll = Effect.suspend(() =>
-        wellknown.snapshot().length > 0
-          ? FiberHandle.run(wellknownPolling, wellknownLoop, { onlyIfMissing: true })
-          : FiberHandle.clear(wellknownPolling),
-      )
-      yield* bus.subscribe(WellKnown.Event.Updated).pipe(
-        Stream.runForEach(() =>
-          reload().pipe(
-            Effect.catchCause((cause) => Effect.logError("failed to reload wellknown sources", { cause })),
-            Effect.andThen(syncWellknownPoll),
+          Effect.forkScoped({ startImmediately: true }),
+        )
+        yield* bus.subscribe(Credential.Event.Switched).pipe(
+          Stream.filterEffect((event) =>
+            wellknown.entries().pipe(
+              Effect.map((entries) => entries.some((entry) => entry.integrationID === event.data.integrationID)),
+              Effect.orElseSucceed(() => false),
+            ),
           ),
-        ),
-        Effect.forkScoped({ startImmediately: true }),
-      )
-      yield* syncWellknownPoll
-      yield* reloadLock.withPermit(reconcile(sources))
+          Stream.runForEach(() =>
+            reload().pipe(
+              Effect.catchCause((cause) => Effect.logError("failed to reload wellknown config", { cause })),
+            ),
+          ),
+          Effect.forkScoped({ startImmediately: true }),
+        )
+        const wellknownPolling = yield* FiberHandle.make<void, never>()
+        const wellknownLoop = Effect.gen(function* () {
+          while (wellknown.snapshot().length > 0) {
+            yield* Effect.sleep("10 minutes")
+            if (!wellknown.snapshot().length) return
+            yield* Effect.gen(function* () {
+              const changed = yield* wellknown
+                .refresh()
+                .pipe(
+                  Effect.catch((error) =>
+                    Effect.logWarning("failed to refresh wellknown manifests", { error }).pipe(Effect.as(false)),
+                  ),
+                )
+              if (!changed) yield* reload()
+            }).pipe(Effect.catchCause((cause) => Effect.logWarning("failed to refresh wellknown config", { cause })))
+          }
+        })
+        const syncWellknownPoll = Effect.suspend(() =>
+          wellknown.snapshot().length > 0
+            ? FiberHandle.run(wellknownPolling, wellknownLoop, { onlyIfMissing: true })
+            : FiberHandle.clear(wellknownPolling),
+        )
+        yield* bus.subscribe(WellKnown.Event.Updated).pipe(
+          Stream.runForEach(() =>
+            reload().pipe(
+              Effect.catchCause((cause) => Effect.logError("failed to reload wellknown sources", { cause })),
+              Effect.andThen(syncWellknownPoll),
+            ),
+          ),
+          Effect.forkScoped({ startImmediately: true }),
+        )
+        yield* syncWellknownPoll
+        yield* reloadLock.withPermit(reconcile(sources))
+      }
 
       const update = Effect.fn("Config.update")(
         function* (patch: Patch) {
