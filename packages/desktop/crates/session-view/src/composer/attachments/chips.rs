@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{El, Live, ScrollPos, SurfaceFit, Transition, Tx, col, el, icon, row, text};
+use rune_kit::ScrollBar;
 use rune_theme_opencode::icons as ic;
 
 use super::super::ComposerHost;
@@ -137,7 +138,7 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
         .key("attachments-strip")
         .px(8.0)
         .pt(8.0)
-        .pb(4.0)
+        .pb(10.0)
         .gap(8.0)
         .child_exit(Transition::none())
         .children(quotes);
@@ -190,7 +191,7 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
         };
         r = r.child(with_prefixed_key("uploading-", &id, |k| el().key(k)).hover_group_focus().child(upload_card(p, &name, percent)).child(cancel));
     }
-    // One row that scrolls sideways with no bar (`editor.tsx:758-910`), and a 24 pt bg-base
+    // One row that scrolls sideways (`editor.tsx:758-910`), and a 24 pt bg-base
     // fade on each side that shows while chips hide under it (`attachments.css`).
     let fade = |key: &'static str, side: &'static rune::tls::LocalKey<Live<f32>>, angle: f32| {
         let (left, right) = if angle > 0.0 { (Some(0.0), None) } else { (None, Some(0.0)) };
@@ -207,11 +208,13 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
         .key("attachments-scroll")
         .w_full()
         .scroll_x()
+        .scroll_x_wheel(true)
         .on_scroll_offset(|at: ScrollPos| {
             FADE_LEFT.with(|o| o.set(if at.offset[0] > 0.1 { 1.0 } else { 0.0 }));
             FADE_RIGHT.with(|o| o.set(if at.max[0] > 0.0 && at.offset[0] < at.max[0] - 1.0 { 1.0 } else { 0.0 }));
         })
-        .child(r);
+        .child(r)
+        .scroll_bar_styled(opencode_ui::scroller::native_bar(p).horizontal().always_visible());
     // Let the slot open before the first card becomes legible. The slot's
     // feather ends in the strip's 4 pt bottom padding, clear of the resting card.
     let arrival = if s.smooth_timeline() && !s.reduced_motion() {
