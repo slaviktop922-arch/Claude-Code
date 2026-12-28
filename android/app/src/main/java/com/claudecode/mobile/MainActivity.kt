@@ -6,8 +6,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
-import android.os.Bundle
 import android.os.Build
+import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
@@ -151,7 +151,6 @@ class MainActivity : Activity() {
     }
 
     private fun hideStatus() {
-        hasLoadedPage = true
         statusPanel.visibility = View.GONE
         progress.visibility = View.GONE
     }
