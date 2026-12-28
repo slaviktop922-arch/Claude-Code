@@ -65,6 +65,7 @@ The last published release is `2.5.1`. Breaking changes since `2.5.1` are marked
 
 ### Fixed
 
+- **Open Responses output slots:** an `output_item.added` item with its own id keeps that id when a gateway reuses an earlier item's `output_index`, so a reasoning item is no longer stored and replayed under a preceding function call's id (which providers reject with `invalid_encrypted_content`), and later events carrying an id opened in that slot follow the id, so parallel tool calls that share a slot keep their own arguments.
 - **Anthropic Messages:** fold mid-conversation `Message.tools` updates into top-level `tools` when preceding user, tool, or assistant messages lower to empty content instead of failing with `InvalidRequest`.
 - **Google / Gemini error classification:** classify `429` responses whose `google.rpc.QuotaFailure` violations all carry a `PerMinute` or `PerSecond` `quotaId` (excluding `quotaValue` of `0` and `limit: 0`) as retryable `RateLimit` instead of `QuotaExceeded`, and fall back to `google.rpc.RetryInfo.retryDelay` for `retryAfterMs` when no `Retry-After` or `retry-after-ms` header is present.
 - **OpenAI Images:** preserve unmodeled provider-specific usage fields (such as OpenRouter `prompt_tokens`, `completion_tokens`, `cost`, `is_byok`, and `*_details`) in `usage.native`, matching `opencode-ai`.

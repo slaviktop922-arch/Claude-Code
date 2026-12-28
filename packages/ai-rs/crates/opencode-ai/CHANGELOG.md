@@ -49,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Open Responses output slots:** an `output_item.added` item with its own id keeps that id when a gateway reuses an earlier item's `output_index`, so a reasoning item is no longer stored and replayed under a preceding function call's id (which providers reject with `invalid_encrypted_content`), and later events carrying an id opened in that slot follow the id, so parallel tool calls that share a slot keep their own arguments.
 - **Anthropic Messages:** fold mid-conversation `Message::tools` updates into top-level `tools` when preceding user, tool, or assistant messages lower to empty content instead of failing with `InvalidRequest`.
 - **Google / Gemini error classification:** classify `429` responses whose `google.rpc.QuotaFailure` violations all carry a `PerMinute` or `PerSecond` `quotaId` (excluding `quotaValue` of `0` and `limit: 0`) as retryable `RateLimit` instead of `QuotaExceeded`, and fall back to `google.rpc.RetryInfo.retryDelay` for `retry_after` when no `Retry-After` or `retry-after-ms` header is present.
 - **OpenAI Chat:** treat `tool-input-error`-only tool turns as having tool calls when normalizing `finish.reason` from `stop` to `tool-calls`, matching `@opencode/ai`.
