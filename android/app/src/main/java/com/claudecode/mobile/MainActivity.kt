@@ -39,8 +39,8 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(18, 18, 18)
-        window.navigationBarColor = Color.rgb(18, 18, 18)
+        window.statusBarColor = Color.rgb(32, 28, 25)
+        window.navigationBarColor = Color.rgb(32, 28, 25)
 
         root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -286,6 +286,6 @@ class MainActivity : Activity() {
         (value * resources.displayMetrics.density).toInt()
 
     companion object {
-        private val BACKGROUND = Color.rgb(18, 18, 18)
+        private val BACKGROUND = Color.rgb(32, 28, 25)
     }
 }
