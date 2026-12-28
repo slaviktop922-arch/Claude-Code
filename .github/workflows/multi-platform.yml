@@ -27,6 +27,8 @@ jobs:
     name: Windows installer (EXE)
     runs-on: windows-latest
     steps:
+      - name: Configure Git for Windows symlink compatibility
+        run: git config --global core.symlinks false
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
