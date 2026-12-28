@@ -26465,6 +26465,9 @@
               "type": "string"
             }
           },
+          "tls": {
+            "$ref": "#/components/schemas/Mcp.Tls"
+          },
           "oauth": {
             "anyOf": [
               {
@@ -26742,6 +26745,24 @@
           }
         },
         "required": ["status"],
+        "additionalProperties": false
+      },
+      "Mcp.Tls": {
+        "type": "object",
+        "properties": {
+          "cert": {
+            "type": "string",
+            "description": "PEM client certificate, usually `{file:/path/to/client.pem}`"
+          },
+          "key": {
+            "type": "string",
+            "description": "PEM private key, usually `{file:/path/to/client.key}`"
+          },
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "required": ["cert", "key"],
         "additionalProperties": false
       },
       "McpServerNotFoundErrorEncoded": {
