@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod console_link;
 pub mod experimental;
 pub mod extensions;
+pub mod font_picker;
 pub mod general;
 pub mod go_usage;
 pub mod models;
@@ -30,7 +31,7 @@ use opencode_i18n::t;
 use opencode_ui::popup::{self, Menu, MenuButton as _, PopupHost};
 use opencode_ui::virtual_key::{with_prefixed_key, with_stack_key_parts};
 use rune::{El, Icon, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, icon, row, rule, text};
-use rune_kit::{Select, TextInput};
+use rune_kit::Select;
 use rune_theme_opencode::icons as ic;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::{Pal, kit};
@@ -68,6 +69,8 @@ pub struct State {
     pub find: crate::search::Find,
     /// Appearance's three font fields, as typed.
     pub fonts: appearance::Fields,
+    /// Appearance's searchable font combo dropdown state.
+    pub font_picker: font_picker::State,
     /// Appearance's theme picker popover with swatches and live preview (`opencode#67752`).
     pub theme_picker: theme_picker::State,
     /// About's wordmark, which scrambles each time the page shows.
@@ -130,9 +133,6 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
     } else {
         page
     };
-    if host.settings_pages().page == Page::Appearance {
-        appearance::commit_terminal_font_on_leave(host);
-    }
     let was_confirm = matches!(host.settings_pages().accounts, providers::Accounts::Confirm(_));
     let _ = host.settings_pages_mut().accounts.step(providers::Event::Close);
     if was_confirm {
@@ -164,6 +164,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
             extensions::load(host);
         }
         Page::Appearance => {
+            font_picker::dispose(host);
             let fields = appearance::Fields::from(host.settings());
             host.settings_pages_mut().fonts = fields;
             host.refresh_custom_themes();
@@ -187,6 +188,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         go_usage::close(host);
     }
     if host.settings_pages().page == Page::Appearance && page != Page::Appearance {
+        font_picker::dispose(host);
         theme_picker::dispose(host);
     }
     if host.settings_pages().page == Page::Models && page != Page::Models {
@@ -211,6 +213,7 @@ pub fn open_page(host: &mut dyn SettingsHost, page: Page, tx: &mut Tx) {
     tx.instant();
     tx.scroll_to_instant("settings", 0.0, 0.0);
     crate::search::leave(host);
+    font_picker::commit_pending(host, tx);
     let about = page == Page::About;
     show_page(host, page);
     if about {
@@ -515,67 +518,6 @@ pub(crate) fn filter_field_with<H: SettingsHost + 'static>(p: &Pal, key: &str, p
     filter_box(p, key, edit.focused, typed, input, clear, trailing)
 }
 
-/// `TextInput appearance="base"` at 220 pt, in its own font, as Appearance's font rows have it.
-#[allow(clippy::too_many_arguments)]
-pub fn text_field<H: SettingsHost + 'static>(
-    p: &Pal,
-    key: &str,
-    label: &str,
-    placeholder: &str,
-    edit: &TextEdit,
-    style: TextStyle,
-    field: fn(&mut State) -> &mut TextEdit,
-    change: fn(&mut dyn SettingsHost, &mut Tx),
-) -> El {
-    text_field_inner::<H>(p, key, label, placeholder, edit, style, field, change, None)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn text_field_with_commit<H: SettingsHost + 'static>(
-    p: &Pal,
-    key: &str,
-    label: &str,
-    placeholder: &str,
-    edit: &TextEdit,
-    style: TextStyle,
-    field: fn(&mut State) -> &mut TextEdit,
-    change: fn(&mut dyn SettingsHost, &mut Tx),
-    commit: fn(&mut dyn SettingsHost, &mut Tx),
-) -> El {
-    text_field_inner::<H>(p, key, label, placeholder, edit, style, field, change, Some(commit))
-}
-
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn text_field_inner<H: SettingsHost + 'static>(
-    p: &Pal,
-    key: &str,
-    label: &str,
-    placeholder: &str,
-    edit: &TextEdit,
-    style: TextStyle,
-    field: fn(&mut State) -> &mut TextEdit,
-    change: fn(&mut dyn SettingsHost, &mut Tx),
-    commit: Option<fn(&mut dyn SettingsHost, &mut Tx)>,
-) -> El {
-    let input = TextInput::new(edit)
-        .placeholder(placeholder.to_owned())
-        .label(label.to_owned())
-        .width(if crate::rows_wrap() { None } else { Some(220.0) })
-        .text_style(style)
-        .height(28.0)
-        .selection_style(p.field_selection)
-        .on_edit(move |s: &mut H| field(s.settings_pages_mut()))
-        .on_change(move |s: &mut H, tx: &mut Tx| change(s, tx));
-    let built = match commit {
-        Some(commit) => input
-            .on_submit(move |s: &mut H, tx: &mut Tx| commit(s, tx))
-            .on_blur(move |s: &mut H, tx: &mut Tx| commit(s, tx))
-            .build(&kit(p)),
-        None => input.build(&kit(p)),
-    };
-    built.key(key)
-}
 
 type GhostPress = Box<dyn Fn(&mut dyn SettingsHost, &mut Tx)>;
 type GhostMenuPress<H> = Box<dyn Fn(&mut H, &mut Tx)>;
