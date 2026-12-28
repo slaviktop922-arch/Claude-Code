@@ -54,10 +54,10 @@ pub const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1";
 pub const PATH: &str = "/messages";
 pub const DEFAULT_MAX_TOKENS: u64 = 32_000;
 const MIN_THINKING_BUDGET: i64 = 1_024;
-const DEFAULT_EFFORT: &str = "high";
 const ANTHROPIC_BREAKPOINT_CAP: usize = 4;
 pub const THINKING_BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
 pub const THINKING_TITLES_BETA: &str = "thinking-display-titles-2026-12-01";
+pub const THINKING_UPDATES_BETA: &str = "thinking-display-updates-2026-08-18";
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 const SSE_EVENTS: &[&str] = &[
@@ -530,6 +530,31 @@ pub fn supports_thinking_block_binding(request: &Request) -> bool {
         .is_some_and(|v| v.major > 5 || (v.major == 5 && v.minor >= 1))
 }
 
+// Anthropic rejects `effort: null` on mid-conversation resets, so resolve the model's actual default.
+fn default_claude_effort(request: &Request) -> &str {
+    if let Some(effort) = request
+        .model
+        .capabilities()
+        .reasoning
+        .as_ref()
+        .and_then(|r| r.default.as_ref())
+        .filter(|d| d.kind.as_deref() == Some("effort"))
+        .and_then(|d| d.value.as_ref())
+        .and_then(Value::as_str)
+    {
+        return effort;
+    }
+    let Some(v) = claude_version(request.model.id()) else {
+        return "high";
+    };
+    let is_medium = match v.family.as_str() {
+        "opus" | "haiku" => (v.major, v.minor) >= (5, 5),
+        "sonnet" => (v.major, v.minor) >= (5, 6),
+        _ => false,
+    };
+    if is_medium { "medium" } else { "high" }
+}
+
 fn supports_native_system_updates(request: &Request) -> bool {
     if let Some(override_val) = request.model.capabilities().system_updates {
         return override_val;
@@ -729,12 +754,14 @@ impl LanguageProtocol for AnthropicMessagesProtocol {
             .iter()
             .enumerate()
             .skip(index + 1)
-            .find_map(|(i, m)| matches!(m, Message::Assistant(_)).then_some(i))
+            .find_map(|(i, m)| {
+                (matches!(m, Message::Assistant(_)) && emits_message(request, m)).then_some(i)
+            })
             .unwrap_or(request.messages.len());
         let last_non_system = request.messages[..end]
             .iter()
             .rev()
-            .find(|m| !matches!(m, Message::System(_)));
+            .find(|m| emits_message(request, m));
         matches!(last_non_system, Some(Message::User(_) | Message::Tool(_)))
     }
 
@@ -844,8 +871,10 @@ fn required_beta_headers(body: &Map<String, Value>) -> Vec<&'static str> {
             if thinking.get("block_binding").is_some_and(|v| !v.is_null()) {
                 betas.push(THINKING_BINDING_BETA);
             }
-            if thinking.get("display").and_then(Value::as_str) == Some("titles") {
-                betas.push(THINKING_TITLES_BETA);
+            match thinking.get("display").and_then(Value::as_str) {
+                Some("titles") => betas.push(THINKING_TITLES_BETA),
+                Some("updates") => betas.push(THINKING_UPDATES_BETA),
+                _ => {}
             }
         }
     }
@@ -1230,7 +1259,13 @@ fn encode_anthropic_request(request: &Request) -> Result<Map<String, Value>> {
         .or(options.output_config_effort.as_deref());
     let (resolved_messages, effective_effort) = resolve_effort_updates(request, requested_effort);
 
-    let mut breakpoints = Breakpoints::new(ANTHROPIC_BREAKPOINT_CAP);
+    // Top-level cache_control counts against the same 4-breakpoint limit.
+    let inline_breakpoint_cap = if options.cache_control.is_some() {
+        ANTHROPIC_BREAKPOINT_CAP - 1
+    } else {
+        ANTHROPIC_BREAKPOINT_CAP
+    };
+    let mut breakpoints = Breakpoints::new(inline_breakpoint_cap);
 
     let definitions = flatten_tools(&request.tools);
     let tools: Option<Vec<Value>> = if definitions.is_empty() {
@@ -2004,6 +2039,39 @@ fn redacted_data_from_metadata<'a>(
     metadata?.get(key)?.get("redactedData")?.as_str()
 }
 
+fn emits_message(request: &Request, message: &Message) -> bool {
+    match message {
+        Message::System(_) => false,
+        Message::User(user) => user.content.iter().any(|part| match part {
+            UserContentPart::Text(t) => !t.text.trim().is_empty(),
+            UserContentPart::Media(_) => true,
+        }),
+        Message::Tool(tool) => !tool.content.is_empty(),
+        Message::Assistant(assistant) => {
+            let metadata_key = request.model.metadata_key();
+            assistant.content.iter().any(|part| match part {
+                AssistantContentPart::Text(t) => !t.text.trim().is_empty(),
+                AssistantContentPart::Reasoning(r) => {
+                    let signature = r
+                        .encrypted
+                        .as_deref()
+                        .or_else(|| signature_from_metadata(r.native.as_ref(), metadata_key));
+                    if signature.is_none()
+                        && redacted_data_from_metadata(r.native.as_ref(), metadata_key).is_some()
+                    {
+                        return true;
+                    }
+                    if signature.is_some_and(|sig| !sig.trim().is_empty()) {
+                        return true;
+                    }
+                    !r.text.trim().is_empty() && !require_thinking_signature(request, signature)
+                }
+                _ => true,
+            })
+        }
+    }
+}
+
 fn lower_messages(
     request: &Request,
     input_messages: &[Message],
@@ -2023,7 +2091,7 @@ fn lower_messages(
                         .effort
                         .as_ref()
                         .map(|e| e.as_str())
-                        .unwrap_or(DEFAULT_EFFORT);
+                        .unwrap_or_else(|| default_claude_effort(request));
                     messages.push(json!({
                         "role": "system",
                         "content": [],
@@ -3568,7 +3636,13 @@ fn map_usage(value: &Value, metadata_key: &str, frame: Option<&Value>) -> Option
             .and_then(Value::as_object)
             .and_then(|d| d.get("thinking_tokens"))
             .and_then(Value::as_u64)
-    }));
+    }))
+    .or_else(|| {
+        obj.get("output_tokens_details")
+            .and_then(Value::as_object)
+            .and_then(|d| d.get("thinking_tokens"))
+            .and_then(Value::as_u64)
+    });
 
     let context_tokens = iterations_arr
         .and_then(|arr| arr.last())
@@ -3598,7 +3672,13 @@ fn map_usage(value: &Value, metadata_key: &str, frame: Option<&Value>) -> Option
             .and_then(Value::as_object)
             .and_then(|s| s.get("web_search_requests"))
             .and_then(Value::as_u64)
-    }));
+    }))
+    .or_else(|| {
+        obj.get("server_tool_use")
+            .and_then(Value::as_object)
+            .and_then(|s| s.get("web_search_requests"))
+            .and_then(Value::as_u64)
+    });
 
     let mut native = NativeMetadata::new();
     native.insert(metadata_key.to_owned(), obj.clone());

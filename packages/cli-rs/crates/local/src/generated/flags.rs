@@ -10,13 +10,13 @@ pub const FLAGS: &[&str] = &[
     "console_watches",
     "model_promotions",
     "model_speeds",
+    "tool_updates",
     "full_codemode",
     "codemode_repl",
     "codemode_agents",
     "machines",
     "home_memory",
     "project_overlay",
-    "opencode_api",
     "sqlite_fts",
     "portkey",
     "bifrost",
@@ -34,5 +34,4 @@ pub const OPT_IN_ONLY: &[&str] = &[
 
 /// Flags that stay off outside local and dev builds, whatever turns them on.
 pub const LOCAL_ONLY: &[&str] = &[
-    "opencode_api",
 ];

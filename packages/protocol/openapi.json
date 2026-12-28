@@ -22144,6 +22144,9 @@
               "model_speeds": {
                 "type": "boolean"
               },
+              "tool_updates": {
+                "type": "boolean"
+              },
               "full_codemode": {
                 "type": "boolean"
               },
@@ -22160,9 +22163,6 @@
                 "type": "boolean"
               },
               "project_overlay": {
-                "type": "boolean"
-              },
-              "opencode_api": {
                 "type": "boolean"
               },
               "sqlite_fts": {
@@ -27236,6 +27236,12 @@
           "supportsSystemUpdates": {
             "type": "boolean"
           },
+          "supportsToolUpdates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model.ToolUpdate"
+            }
+          },
           "mediaInput": {
             "$ref": "#/components/schemas/Model.MediaInput"
           }
@@ -27521,6 +27527,10 @@
         },
         "required": ["base", "id", "faster"],
         "additionalProperties": false
+      },
+      "Model.ToolUpdate": {
+        "type": "string",
+        "enum": ["add", "remove", "replace"]
       },
       "Model.Type": {
         "anyOf": [
