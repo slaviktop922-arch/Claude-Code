@@ -70,7 +70,18 @@ it.instance("build agent has correct default properties", () =>
     expect(build?.mode).toBe("primary")
     expect(build?.native).toBe(true)
     expect(evalPerm(build, "edit")).toBe("allow")
-    expect(evalPerm(build, "bash")).toBe("allow")
+    expect(evalPerm(build, "bash")).toBe("ask")
+  }),
+)
+
+it.instance("build agent asks before shell commands and protects environment files", () =>
+  Effect.gen(function* () {
+    const build = yield* load((svc) => svc.get("build"))
+    expect(build).toBeDefined()
+    expect(Permission.evaluate("bash", "npm test", build!.permission).action).toBe("ask")
+    expect(Permission.evaluate("edit", ".env", build!.permission).action).toBe("ask")
+    expect(Permission.evaluate("edit", ".env.local", build!.permission).action).toBe("ask")
+    expect(Permission.evaluate("edit", ".env.example", build!.permission).action).toBe("allow")
   }),
 )
 
