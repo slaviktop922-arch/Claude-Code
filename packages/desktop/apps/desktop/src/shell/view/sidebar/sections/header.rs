@@ -142,7 +142,7 @@ pub(super) fn group_place(s: &App, tabs: &[usize], project: Option<&model::Proje
 pub(super) fn preview_header(s: &App, p: &Pal, section: &Section, tabs: &[usize]) -> El {
     let collapsed = section.collapsed;
     let group = sec::model::is_group(&section.id);
-    let label = section_head::label(section.name.clone(), p.muted, group);
+    let label = section_head::label(section.name.clone(), section_color(p, section.color).unwrap_or(p.muted), group);
     let status = collapsed.then(|| mark(s, tabs)).flatten();
     let project = group_project(s, section, tabs);
     let glyph = if group { group_place(s, tabs, project).map(|_| &ic::PLUS) } else { Some(&ic::XMARK_SMALL) };
@@ -155,6 +155,20 @@ pub(super) fn preview_header(s: &App, p: &Pal, section: &Section, tabs: &[usize]
     row().key("head").w_full().h(H).pl(section_head::PAD_START).pr(4.0).gap(section_head::GAP).center_y().radius(section_head::RADIUS).fill(p.hover).motion(super::GLIDE)
         .children(group.then(|| group_avatar(s, p, section, project))).child(label).children(section_head::folded_count(s, p, collapsed, tabs.len())).child(el().grow(1.0))
         .child(section_head::tail(slot))
+}
+
+fn section_color(p: &Pal, color: Option<crate::tabs::pins::PinColor>) -> Option<Color> {
+    if p.forced { return None; }
+    let hue = match color? {
+        crate::tabs::pins::PinColor::Blue => 254.0,
+        crate::tabs::pins::PinColor::Green => 158.0,
+        crate::tabs::pins::PinColor::Orange => 56.0,
+        crate::tabs::pins::PinColor::Purple => 292.0,
+        crate::tabs::pins::PinColor::Pink => 350.0,
+        crate::tabs::pins::PinColor::Cyan => 206.0,
+        crate::tabs::pins::PinColor::Gray => 260.0,
+    };
+    Some(rune::oklch(if p.dark { 0.78 } else { 0.43 }, if matches!(color, Some(crate::tabs::pins::PinColor::Gray)) { 0.02 } else { 0.14 }, hue))
 }
 
 /// Accent `(wash, ring_alpha)` when a dragged tab targets a section directly or via a member row.
@@ -248,7 +262,7 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
     hash_env(p, &mut h);
     (
         (icons_ver, project_key),
-        (section.id.as_str(), section.name.as_str(), collapsed, collapsed.then_some(count)),
+        (section.id.as_str(), section.name.as_str(), section.color, section.muted, collapsed, collapsed.then_some(count)),
         (status, hidden_sec, s.settings.new_navigation.show_count),
         (hd.direct, hd.member, hd.dissolving, shift_bits),
     )
@@ -258,7 +272,8 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
     with_prefixed_key("sec-head-", &section.id, |head_key| {
         rune::memo(head_key, ver, || {
             let head = header_shell(p, section, count, &hd, target || hidden_sec, head_key);
-            let label = section_head::heading(section.name.clone(), if target { p.text } else { section_head::heading_ink(p) }, (!target).then_some(p.muted), group);
+            let ink = section_color(p, section.color);
+            let label = section_head::heading(section.name.clone(), ink.unwrap_or_else(|| if target { p.text } else { section_head::heading_ink(p) }), if ink.is_some() { ink } else { (!target).then_some(p.muted) }, group);
             let action = match group.then(|| group_place(s, tabs, project)).flatten() {
                 Some((server, project)) => Some(project_head::new_button(p, super::row::SLOT, server, project)),
                 None => (!group).then(|| remove_button(p, &section.id)),
@@ -271,7 +286,7 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
             let avatar = group.then(|| group_avatar(s, p, section, project));
             let (wash, ring) = target_tint(p, hd.direct, hd.member).unwrap_or((Color::TRANSPARENT, 0.0));
             let head = head.pl(section_head::PAD_START).pr(section_head::PAD_END).gap(section_head::GAP)
-                .children(avatar).child(label).children(section_head::folded_count(s, p, collapsed, count)).child(el().grow(1.0))
+                .children(avatar).child(label).children(section.muted.then(|| super::super::pins::muted_mark(p))).children(section_head::folded_count(s, p, collapsed, count)).child(el().grow(1.0))
                 .child(end);
             wire_header_actions(head.fill(wash).box_shadow(Pal::ring_in(p.accent.alpha(ring))), &section.id)
         })
@@ -291,10 +306,13 @@ pub(crate) fn recent(s: &App, p: &Pal, key: &str, id: &str, name: &str, collapse
         return head.child(name_field(p, field, section_head::PAD_START, section_head::RADIUS));
     }
     let shown_status = status.filter(|_| collapsed);
+    let section = sec::state(s).doc.get(id);
+    let color = section.and_then(|section| section.color);
+    let muted = section.is_some_and(|section| section.muted);
     let mut h = DefaultHasher::new();
     1u8.hash(&mut h);
     hash_env(p, &mut h);
-    (key, id, name, collapsed, collapsed.then_some(count), shown_status, s.settings.new_navigation.show_count).hash(&mut h);
+    (key, id, name, color, muted, collapsed, collapsed.then_some(count), shown_status, s.settings.new_navigation.show_count).hash(&mut h);
     let ver = h.finish();
     rune::memo(key, ver, || {
         let head = section_head::motion(row().key(key).role("button").label(if collapsed { format!("{name} ({count})") } else { name.to_owned() }).expanded(!collapsed)
@@ -303,7 +321,8 @@ pub(crate) fn recent(s: &App, p: &Pal, key: &str, id: &str, name: &str, collapse
         let id: Rc<str> = Rc::from(id);
         let (toggle_id, rename_id, menu_id) = (Rc::clone(&id), Rc::clone(&id), id);
         head.hover(p.hover).pl(section_head::PAD_START).pr(section_head::PAD_END).gap(section_head::GAP)
-            .child(section_head::heading(name.to_owned(), section_head::heading_ink(p), Some(p.muted), false))
+            .child(section_head::heading(name.to_owned(), section_color(p, color).unwrap_or_else(|| section_head::heading_ink(p)), Some(section_color(p, color).unwrap_or(p.muted)), false))
+            .children(muted.then(|| super::super::pins::muted_mark(p)))
             .children(section_head::folded_count(s, p, collapsed, count))
             .child(el().grow(1.0))
             .child(section_head::tail(slot))
