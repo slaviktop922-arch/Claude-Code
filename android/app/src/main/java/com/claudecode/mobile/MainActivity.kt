@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
@@ -32,7 +33,7 @@ class MainActivity : Activity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusMessage: TextView
     private lateinit var retryButton: Button
-    private var hasLoadedPage = false
+    private var loadFailed = false
     private val startUri: Uri by lazy { Uri.parse(BuildConfig.WEB_APP_URL) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -88,10 +89,13 @@ class MainActivity : Activity() {
                 "Set CLAUDE_CODE_WEB_URL to a valid public HTTPS address and rebuild the APK.",
                 showRetry = false
             )
-        } else if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
-            showLoading("Restoring your workspace…")
         } else {
-            loadStartPage()
+            val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
+            if (restored) {
+                statusPanel.visibility = View.GONE
+            } else {
+                loadStartPage()
+            }
         }
     }
 
@@ -107,7 +111,9 @@ class MainActivity : Activity() {
         settings.allowContentAccess = false
         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.setSupportMultipleWindows(false)
-        settings.safeBrowsingEnabled = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.safeBrowsingEnabled = true
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
         webViewClient = AppWebViewClient()
@@ -122,7 +128,7 @@ class MainActivity : Activity() {
 
     private fun loadStartPage() {
         if (!isValidStartUri(startUri)) return
-        hasLoadedPage = false
+        loadFailed = false
         showLoading("Connecting to Claude Code…")
         webView.loadUrl(startUri.toString())
     }
@@ -152,15 +158,16 @@ class MainActivity : Activity() {
 
     private inner class AppWebViewClient : WebViewClient() {
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            loadFailed = false
             showLoading("Loading your workspace…")
         }
 
         override fun onPageCommitVisible(view: WebView?, url: String?) {
-            hideStatus()
+            if (!loadFailed) hideStatus()
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
-            if (!hasLoadedPage) hideStatus()
+            if (!loadFailed) hideStatus()
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -178,6 +185,7 @@ class MainActivity : Activity() {
             error: WebResourceError?
         ) {
             if (request?.isForMainFrame == true) {
+                loadFailed = true
                 showError(
                     "Connection problem",
                     "Claude Code could not be reached. Check your connection and try again."
@@ -191,6 +199,7 @@ class MainActivity : Activity() {
             errorResponse: WebResourceResponse?
         ) {
             if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 500) {
+                loadFailed = true
                 showError(
                     "Server temporarily unavailable",
                     "The Claude Code server returned an error. Please try again in a moment."
@@ -205,6 +214,7 @@ class MainActivity : Activity() {
             callback: SafeBrowsingResponse?
         ) {
             callback?.backToSafety(true)
+            loadFailed = true
             showError(
                 "Unsafe page blocked",
                 "Android Safe Browsing blocked a page that may be harmful.",
