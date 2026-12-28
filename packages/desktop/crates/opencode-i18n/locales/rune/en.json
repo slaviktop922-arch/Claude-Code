@@ -835,6 +835,7 @@
   "rune.plugins.trust.capabilities.serverRpc": "Call server plugin RPC methods",
   "rune.plugins.trust.capabilities.shaders": "Run custom GPU fragment shaders (WGSL) and whole-window color filters",
   "rune.plugins.capabilities.readOnly": "Capabilities: Read-only",
+  "rune.plugins.capabilities.readOnlyBadge": "Read-only",
   "rune.plugins.capabilities.list": "Capabilities: {{list}}",
   "rune.plugins.refused.remoteUnsupported": "GUI plugins on remote servers are not supported; only local sidecar GUI plugins run in OpenCode Desktop.",
   "rune.plugins.trust.later": "Not now",
