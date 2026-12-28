@@ -235,6 +235,7 @@
   "rune.composer.starting": "Starting a session…",
   "rune.composer.uploading": "Uploading…",
   "rune.connect.form.placeholder": "Type your answer",
+  "rune.connect.unpaid.opencode.connectedNote": "Subscribe to OpenCode Go or add balance in Console to unlock more models.",
   "rune.crash.fatal": "OpenCode crashed unexpectedly.",
   "rune.crash.fatal.skipped": "OpenCode crashed unexpectedly. Opened Home instead of “{{session}}” after it closed twice in a row.",
   "rune.crash.openAnyway": "Open anyway",

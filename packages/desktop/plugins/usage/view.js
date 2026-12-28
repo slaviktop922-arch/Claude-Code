@@ -248,18 +248,18 @@ function budgetRow(I18n, dir, r, workspace) {
         detail = I18n.T("usage.budget.of", { limit: money(I18n, r.limit, true) });
     }
     return ui.col(ITEM, [
-        ui.row({ w: "full", align: "start" }, [
-            ui.col({ grow: 1, shrink: true, minW: 0, gap: 2 }, [
-                line(dir, budgetLabelText(I18n, r.label), LINE_MED, "text-chrome"),
-                ui.text(scopeText(I18n, r, workspace), {
-                    ...LINE,
-                    color: "text-muted",
-                    dir,
-                    wrap: true,
-                    w: "full",
-                }),
+        ui.col({ w: "full", gap: 2 }, [
+            ui.row({ w: "full", align: "center", gap: 12 }, [
+                line(dir, budgetLabelText(I18n, r.label), LINE_MED, "text-chrome", { grow: 1 }),
+                spend(dir, status, detail, r.reached),
             ]),
-            spend(dir, status, detail, r.reached),
+            ui.text(scopeText(I18n, r, workspace), {
+                ...LINE,
+                color: "text-muted",
+                dir,
+                wrap: true,
+                w: "full",
+            }),
         ]),
         track(r.fill, r.reached),
     ]);
@@ -435,10 +435,25 @@ function contentNode(I18n, dir, v, nowMs, onSwitch) {
     return ui.col({ key: "usage-content", w: "full", gap: 16 }, children);
 }
 
-function fallbackNode(I18n, dir, load, onRetry) {
+function fallbackNode(I18n, dir, load, onRetry, onSignIn) {
     if (load.status === "signed-out") {
         return ui.col({ key: "usage-state", w: "full", px: 12, pb: 12 }, [
-            message(dir, I18n.T("usage.signedOut.title"), I18n.T("usage.signedOut.body")),
+            panel(12, [
+                ui.col({ w: "full", px: 16, gap: 4 }, [
+                    line(dir, I18n.T("usage.signedOut.title"), LINE_MED, "text-chrome"),
+                    ui.text(I18n.T("usage.signedOut.body"), { ...BODY, color: "text-muted", dir, wrap: true, w: "full" }),
+                ]),
+                ui.row({ w: "full", px: 16 }, [
+                    ui.spacer({ grow: 1 }),
+                    ui.button({
+                        key: "usage-sign-in",
+                        text: I18n.T("provider.connect.console.start.signIn"),
+                        variant: "neutral",
+                        size: "normal",
+                        onPress: onSignIn,
+                    }),
+                ]),
+            ]),
         ]);
     }
     let inner;
@@ -468,7 +483,7 @@ view.render = function (I18n, load, model, credits, nowMs, callbacks) {
         body = contentNode(I18n, dir, v, nowMs, callbacks.onSwitch);
         foot = footerRow(I18n, dir, v, callbacks.onDetails);
     } else {
-        body = fallbackNode(I18n, dir, load, callbacks.onRetry);
+        body = fallbackNode(I18n, dir, load, callbacks.onRetry, callbacks.onSignIn);
     }
 
     return ui.col({ w: "full" }, [
