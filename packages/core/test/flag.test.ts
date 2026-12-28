@@ -32,9 +32,9 @@ const document = (experimental?: ConstructorParameters<typeof ConfigExperimental
 
 // Build defaults and both wildcards leave opt-in flags off.
 const every = (state: Flag.State): Record<Flag.Key, Flag.State> => ({
-  ...Record.map(ConfigFlag.registry, () => state),
-  todo: { enabled: false, source: "default" },
-  model_speeds: { enabled: false, source: "default" },
+  ...Record.map(ConfigFlag.registry, (_, key) =>
+    ConfigFlag.optInOnly.has(key) ? { enabled: false, source: "default" } : state,
+  ),
 })
 
 describe("Flag.resolve", () => {
@@ -47,7 +47,7 @@ describe("Flag.resolve", () => {
     expect(Flag.resolve({ entries: [], channel })).toEqual(every({ enabled, source: "default" }))
   })
 
-  test.each(["todo", "model_speeds"] as const)(
+  test.each([...ConfigFlag.optInOnly])(
     "%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s",
     (key) => {
       expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
