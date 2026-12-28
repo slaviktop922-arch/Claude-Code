@@ -389,9 +389,39 @@ async function projectedMessages(client: OpenCodeClient, sessionID: string, mess
 function renderer(input: Input) {
   const starts = new Map<string, { id: string; timestamp: number }>()
   const tools = new Map<string, Tool>()
-  const steps = new Map<string, "started" | "ended">()
+  const steps = new Map<string, "started" | "ended" | "failed">()
+  const retried = new Set<string>()
   // The session can go idle before the last live events arrive; reconcile prints what they missed.
   const printed = new Map<string, string>()
+  // Text output of a step that has not ended yet. A failed step is retried as a new assistant message,
+  // so its partial text is dropped once the retry is scheduled (or seen superseded in reconcile) instead of
+  // reaching stdout.
+  const held = new Map<string, Array<() => void>>()
+
+  const flush = (messageID: string) => {
+    const writes = held.get(messageID)
+    held.delete(messageID)
+    writes?.forEach((write) => write())
+  }
+
+  const flushAll = () => {
+    for (const messageID of [...held.keys()]) flush(messageID)
+  }
+
+  const isSuperseded = (
+    messages: SessionMessageInfo[],
+    index: number,
+    message: Extract<SessionMessageInfo, { type: "assistant" }>,
+  ) => {
+    if (retried.has(message.id)) return true
+    if (!message.error || message.error.type === "aborted") return false
+    for (let next = index + 1; next < messages.length; next++) {
+      const item = messages[next]!
+      if (item.type === "idle") return false
+      if (item.type === "assistant") return true
+    }
+    return false
+  }
 
   const emit = (type: string, timestamp: number, data: Record<string, unknown>) => {
     if (input.format !== "json") return false
@@ -436,8 +466,12 @@ function renderer(input: Input) {
     const trimmed = value.trim()
     if (!trimmed) return
     const line = part.kind === "text" ? trimmed : `Thinking: ${trimmed}`
-    if (!process.stdout.isTTY) return void process.stdout.write(line + EOL)
-    block(part.kind === "text" ? line : `${UI.Style.TEXT_DIM}\u001b[3m${line}\u001b[0m${UI.Style.TEXT_NORMAL}`)
+    const write = () => {
+      if (!process.stdout.isTTY) return void process.stdout.write(line + EOL)
+      block(part.kind === "text" ? line : `${UI.Style.TEXT_DIM}\u001b[3m${line}\u001b[0m${UI.Style.TEXT_NORMAL}`)
+    }
+    if (steps.get(part.messageID) !== "started") return write()
+    held.set(part.messageID, [...(held.get(part.messageID) ?? []), write])
   }
 
   const tool = async (
@@ -446,6 +480,7 @@ function renderer(input: Input) {
     item: SessionMessageAssistantTool & { state: { status: "completed" | "error" } },
     metadata: Record<string, unknown>,
     timestamp: number,
+    commit: boolean,
   ) => {
     const id = key(messageID, item.id)
     if (printed.has(id)) return
@@ -472,6 +507,7 @@ function renderer(input: Input) {
       state,
     }
     if (emit("tool_use", timestamp, { part: part satisfies MiniToolPart })) return
+    if (commit) flush(messageID)
     if (item.state.status === "completed") return input.renderTool(item)
     if (item.state.content && toolOutputText(item.name, item.state.content).trim())
       await input.renderTool({
@@ -495,6 +531,7 @@ function renderer(input: Input) {
 
   return {
     error: (error: RunError) => {
+      flushAll()
       if (!emit("error", Date.now(), { error })) UI.error(error.message)
     },
 
@@ -510,7 +547,15 @@ function renderer(input: Input) {
 
     event: async (event: Event) => {
       const time = "created" in event ? event.created : Date.now()
+      // A failed step's text stays held until its retry is scheduled (dropped), or until the run errors or
+      // reconciles (printed if not superseded). Other events, like usage updates, can arrive in between.
+      if (event.type === "session.step.failed") {
+        if (steps.get(event.data.assistantMessageID) !== "ended") steps.set(event.data.assistantMessageID, "failed")
+        return
+      }
       if (event.type === "session.retry.scheduled") {
+        retried.add(event.data.assistantMessageID)
+        held.delete(event.data.assistantMessageID)
         const retry = {
           messageID: event.data.assistantMessageID,
           attempt: event.data.attempt,
@@ -524,10 +569,18 @@ function renderer(input: Input) {
         )
         return
       }
-      // Each retried attempt of a step starts it again.
-      if (event.type === "session.step.started" && !steps.has(event.data.assistantMessageID)) {
+      // Each retried attempt of a step starts it again; a same-ID restart clears its prior retry/failed state.
+      if (event.type === "session.step.started") {
+        const messageID = event.data.assistantMessageID
+        retried.delete(messageID)
+        const seen = steps.get(messageID)
+        if (seen === "failed") {
+          steps.set(messageID, "started")
+          return
+        }
+        if (seen) return
         const rest = { snapshot: event.data.snapshot }
-        if (!step("step-start", time, partID(event.id), event.data.assistantMessageID, rest))
+        if (!step("step-start", time, partID(event.id), messageID, rest))
           block(`> ${event.data.agent} · ${event.data.model.id}`)
         return
       }
@@ -535,6 +588,7 @@ function renderer(input: Input) {
         const data = event.data
         const rest = { reason: data.finish, snapshot: data.snapshot, cost: data.cost, tokens: data.tokens }
         step("step-finish", time, partID(event.id), data.assistantMessageID, rest)
+        flush(data.assistantMessageID)
         return
       }
       if (event.type === "session.text.started" || event.type === "session.reasoning.started") {
@@ -572,6 +626,8 @@ function renderer(input: Input) {
               : undefined,
           metadata: {},
         })
+        // A local tool call commits text emitted before it (not text emitted after it, nor hosted/uncalled tools).
+        if (event.type === "session.tool.called" && event.data.executed !== true) flush(event.data.assistantMessageID)
         return
       }
       if (
@@ -623,27 +679,45 @@ function renderer(input: Input) {
             content: event.data.content,
             error: event.data.error,
           }
-      return tool(current.id, event.data.assistantMessageID, { ...item, state }, metadata, time)
+      const commit = success && event.data.executed !== true && !current.call
+      return tool(current.id, event.data.assistantMessageID, { ...item, state }, metadata, time, commit)
     },
 
     reconcile: async (messages: SessionMessageInfo[]) => {
-      for (const message of messages) {
+      for (let index = 0; index < messages.length; index++) {
+        const message = messages[index]!
         if (message.type !== "assistant") continue
         const timestamp = message.time.completed ?? message.time.created
         const seen = steps.get(message.id)
+        const superseded = input.format !== "json" && isSuperseded(messages, index, message)
+        // Match to-llm-message.ts: a retried failed step keeps only what preceded and included its last local tool
+        // call that ran; trailing partial text is dropped in default format.
+        const keptCount = superseded
+          ? message.content.findLastIndex(
+              (item) =>
+                item.type === "tool" &&
+                item.executed !== true &&
+                (item.time.ran !== undefined || item.state.status === "completed"),
+            ) + 1
+          : message.content.length
+        if (superseded) held.delete(message.id)
+        else if (seen === "failed") flush(message.id)
         const id = (part: string) => projectedPartID(message.id, part)
         if (!seen)
           step("step-start", message.time.created, id("step-start"), message.id, { snapshot: message.snapshot?.start })
         const ordinals = { text: 0, reasoning: 0 }
-        for (const item of message.content) {
+        for (let itemIndex = 0; itemIndex < message.content.length; itemIndex++) {
+          const item = message.content[itemIndex]!
           if (item.type === "tool") {
             if (item.state.status === "streaming" || item.state.status === "running") continue
             const metadata = { metadata: item.state.metadata, content: item.state.content }
             const done = { ...item, state: item.state }
-            await tool(id(`tool-${item.id}`), message.id, done, metadata, timestamp)
+            const ranLocal = item.executed !== true && (item.time.ran !== undefined || item.state.status === "completed")
+            await tool(id(`tool-${item.id}`), message.id, done, metadata, timestamp, ranLocal)
             continue
           }
           const ordinal = ordinals[item.type]++
+          if (itemIndex >= keptCount) continue
           // A part never printed live and still empty has nothing to show.
           if (!item.text && !printed.has(key(item.type, message.id, ordinal))) continue
           const metadata = item.type === "reasoning" ? item.native : undefined
@@ -667,7 +741,9 @@ function renderer(input: Input) {
             cost: message.cost ?? 0,
             tokens: message.tokens,
           })
+        flush(message.id)
       }
+      flushAll()
     },
   }
 }
