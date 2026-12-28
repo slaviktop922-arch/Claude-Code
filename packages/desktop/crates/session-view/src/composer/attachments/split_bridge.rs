@@ -14,6 +14,7 @@ use std::rc::Rc;
 use opencode_i18n::t;
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{El, Tracked, Tx, col, el, row, spacer, text};
+use rune_kit::ScrollBar;
 
 use crate::TimelineHost;
 use crate::composer::ComposerHost;
@@ -197,9 +198,9 @@ fn chips_unloaded<S: 'static>(p: &Pal, quotes: Vec<El>, has_files: bool) -> El {
     let state = STATE.get().visible();
     let has_quotes = !quotes.is_empty();
     let strip = has_quotes.then(|| {
-        el().key("attachments-scroll").w_full().scroll_x().child(
-            row().key("attachments-strip").px(8.0).pt(8.0).pb(4.0).gap(8.0).children(quotes),
-        )
+        el().key("attachments-scroll").w_full().scroll_x().scroll_x_wheel(true).child(
+            row().key("attachments-strip").px(8.0).pt(8.0).pb(10.0).gap(8.0).children(quotes),
+        ).scroll_bar_styled(opencode_ui::scroller::native_bar(p).horizontal().always_visible())
     });
     let bar = (has_files || matches!(state, AttachmentChipsLoadState::Failed { .. })).then(|| {
         el().key("attachments-bar")
