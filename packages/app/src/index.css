@@ -238,3 +238,66 @@ button,
     overscroll-behavior-y: none;
   }
 }
+
+
+/* Claude-inspired workspace home layout */
+[data-component="claude-home-shell"] {
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(48 42 37 / 0.04), 0 12px 36px rgb(48 42 37 / 0.045);
+}
+
+[data-component="claude-home-sidebar"] {
+  padding: 0 14px 16px;
+  border-right: 1px solid var(--v2-border-border-muted);
+  background: color-mix(in srgb, var(--v2-background-bg-layer-01) 88%, var(--v2-orange-100));
+}
+
+[data-component="claude-home-main"] {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+[data-component="claude-home-welcome"] h1 {
+  font-family: var(--font-family-text);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+}
+
+[data-component="home-session-row"] {
+  min-height: 44px;
+  border-radius: 9px;
+  padding-inline: 14px;
+}
+
+[data-component="home-session-row"]:hover {
+  background: color-mix(in srgb, var(--v2-orange-100) 55%, transparent);
+}
+
+[data-component="home-project-row"][data-selected] {
+  background: color-mix(in srgb, var(--v2-orange-200) 62%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-orange-700) 16%, transparent);
+}
+
+@media (max-width: 1023px) {
+  [data-component="claude-home-sidebar"] {
+    border-right: 0;
+    border-bottom: 1px solid var(--v2-border-border-muted);
+    padding-bottom: 12px;
+  }
+
+  [data-component="claude-home-main"] {
+    padding-top: 18px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-component="home-session-row"]:hover {
+    background: color-mix(in srgb, var(--v2-orange-900) 24%, transparent);
+  }
+
+  [data-component="home-project-row"][data-selected] {
+    background: color-mix(in srgb, var(--v2-orange-900) 30%, transparent);
+  }
+}
