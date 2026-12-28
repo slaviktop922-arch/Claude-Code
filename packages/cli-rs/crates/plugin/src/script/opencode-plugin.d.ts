@@ -5298,6 +5298,10 @@ declare module "opencode:plugin" {
         get: (input: {
           hash: string
         }) => Promise<string>
+        variant: (input: {
+          hash: string
+          variant: "320w" | "640w" | "1280w"
+        }) => Promise<string>
       }
       migration: {
         v1: {
