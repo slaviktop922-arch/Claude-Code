@@ -404,9 +404,31 @@ export function NewHome() {
         />
 
         <section
+          data-component="claude-home-main"
           class="min-h-0 min-w-0 flex-1 flex flex-col pt-6 lg:pt-12"
           aria-label={language.t("sidebar.project.recentSessions")}
         >
+          <div data-component="claude-home-welcome" class="mb-7 px-4 lg:mb-9 lg:px-5">
+            <div class="mb-2 text-[12px] font-medium uppercase tracking-[0.12em] text-v2-text-text-muted">
+              Claude Code workspace
+            </div>
+            <h1 class="text-[26px] leading-[1.2] tracking-[-0.7px] font-medium text-v2-text-text-base lg:text-[32px]">
+              What would you like to build?
+            </h1>
+            <p class="mt-2 max-w-[520px] text-[14px] leading-6 text-v2-text-text-muted">
+              Pick up where you left off or start a fresh coding session.
+            </p>
+            <Show when={newSessionProject()}>
+              <ButtonV2
+                data-action="home-start-session"
+                class="mt-5 h-10 rounded-xl px-4"
+                icon="edit"
+                onClick={openNewSession}
+              >
+                Start a new session
+              </ButtonV2>
+            </Show>
+          </div>
           <HomeSessionSearch
             value={state.search}
             placeholder={language.t("home.sessions.search.placeholder")}
