@@ -1498,6 +1498,7 @@ declare module "opencode:plugin" {
       mcp_apps?: boolean
       sidebar_multi_select?: boolean
       side_threads?: boolean
+      session_retry?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
           providerID: string
@@ -5463,6 +5464,9 @@ declare module "opencode:plugin" {
           sessionID: string
           after?: number
           follow?: boolean
+        }) => Promise<void>
+        retry: (input: {
+          sessionID: string
         }) => Promise<void>
         side: {
           create: (input: {
