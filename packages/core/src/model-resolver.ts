@@ -22,6 +22,7 @@ import { Integration } from "./integration.js"
 import { Capabilities, Compatibility, ID, Info, Model, Ref, VariantID } from "./model.js"
 import type { RuntimeInfo } from "./model.js"
 import { Npm } from "@opencode/util/npm"
+import { PluginHooks } from "./plugin/hooks.js"
 import { isRecord } from "@opencode/util/record"
 import { Provider } from "./provider.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
@@ -602,6 +603,7 @@ export const layer = Layer.effect(
     const npm = yield* Npm.Service
     const aisdk = yield* AISDK.Service
     const flags = Option.getOrUndefined(yield* Effect.serviceOption(Flag.Service))
+    const hooks = Option.getOrUndefined(yield* Effect.serviceOption(PluginHooks.Service))
     const dependencies: Dependencies = {
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
@@ -614,11 +616,26 @@ export const layer = Layer.effect(
       // Only an identity the provider names explicitly is used; one it doesn't define fails rather than falling back.
       const named = provider?.experimental?.identity
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
-      const connection =
-        token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
-          : undefined
+      const integrationID = provider?.integrationID ?? Integration.ID.make(selected.providerID)
+      const connection = token === undefined ? yield* integrations.connection.active(integrationID) : undefined
       const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+      // Reject orphaned OAuth credentials (such as legacy auth.json entries migrated under `google`) when the
+      // integration declares no OAuth method and no plugin hook intercepts requests for this provider.
+      if (connection?.type === "credential" && credential?.type === "oauth") {
+        const integration = yield* integrations.get(integrationID)
+        const handlesOAuth =
+          !integration ||
+          integration.methods.length === 0 ||
+          integration.methods.some((method) => method.type === "oauth") ||
+          (hooks !== undefined &&
+            ((yield* hooks.has("session", "http.request", selected.providerID)) ||
+              (yield* hooks.has("aisdk", "language", selected.providerID))))
+        if (!handlesOAuth) {
+          return yield* new Integration.AuthorizationError({
+            cause: new Error(orphanedOAuthMessage(integration, connection.id)),
+          })
+        }
+      }
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
@@ -766,8 +783,16 @@ function withKeylessAuth(
   return keyless ? { ...model, settings: { ...model.settings, apiKey: false } } : model
 }
 
+function orphanedOAuthMessage(integration: Integration.Info, credentialID: Credential.ID) {
+  const remove = `opencode auth logout ${integration.id} ${credentialID}`
+  if (integration.id === Integration.ID.make("google")) {
+    return `${integration.name} does not support OAuth credentials. Remove the stale credential with \`${remove}\`, then add a Gemini API key or sign in with Google AI Ultra plan (google-ai-plan).`
+  }
+  return `${integration.name} does not support OAuth credentials. Remove the stale credential with \`${remove}\` and reconnect.`
+}
+
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node, Flag.node],
+  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node, Flag.node, PluginHooks.node],
 })
