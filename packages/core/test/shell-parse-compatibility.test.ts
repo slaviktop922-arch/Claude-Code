@@ -176,6 +176,44 @@ const compatibilityCases: Array<[string, string, Record<string, string>, ShellPa
     ],
     [
       "bash",
+      "pushd +1; pushd '+1'; pushd \\+1; pushd -- +1; cd +1",
+      {},
+      {
+        commands: [
+          { resource: "pushd +1", save: "pushd *" },
+          { resource: "pushd '+1'", save: "pushd *" },
+          { resource: "pushd \\+1", save: "pushd *" },
+        ],
+        directories: ["+1", "+1"],
+      },
+    ],
+    [
+      "bash",
+      "pushd ++1; pushd '+1 '; pushd '+ 1'",
+      {},
+      {
+        commands: [
+          { resource: "pushd ++1", save: "pushd *" },
+          { resource: "pushd '+1 '", save: "pushd *" },
+          { resource: "pushd '+ 1'", save: "pushd *" },
+        ],
+        directories: [],
+      },
+    ],
+    [
+      "zsh",
+      "pushd +0; cd +1; cd -- +1",
+      {},
+      {
+        commands: [
+          { resource: "pushd +0", save: "pushd *" },
+          { resource: "cd +1", save: "cd *" },
+        ],
+        directories: ["+1"],
+      },
+    ],
+    [
+      "bash",
       "command cd /outside; builtin cd /elsewhere",
       {},
       {
