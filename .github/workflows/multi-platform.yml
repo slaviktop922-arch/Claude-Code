@@ -6,6 +6,8 @@ on:
       - add-model-comparison-pages
       - multi-platform-build
       - android-release-signing
+    tags:
+      - "v*"
   pull_request:
     branches:
       - add-model-comparison-pages
@@ -22,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -63,7 +65,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: claude-code-windows
-          path: packages/desktop/dist/*.exe
+          path: |
+            packages/desktop/dist/*.exe
+            packages/desktop/dist/latest*.yml
+            packages/desktop/dist/*.blockmap
           if-no-files-found: error
           retention-days: 14
 
@@ -174,3 +179,41 @@ jobs:
           path: Claude-Code-Windows-Android.zip
           if-no-files-found: error
           retention-days: 30
+
+  publish-release:
+    name: Publish GitHub release for desktop and Android updates
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [windows, android, bundle]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-code-windows
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-code-android
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-code-multiplatform
+          path: release
+          merge-multiple: true
+      - name: Verify release assets
+        run: |
+          set -euo pipefail
+          test -n "$(find release -maxdepth 1 -type f -name '*.exe' -print -quit)"
+          test -s release/latest.yml
+          test -n "$(find release -maxdepth 1 -type f -name '*.blockmap' -print -quit)"
+          test -s release/app-release.apk
+          test -s release/Claude-Code-Windows-Android.zip
+      - name: Create GitHub release and upload update assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \\
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Claude Code $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --clobber
