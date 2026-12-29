@@ -2,7 +2,7 @@ services:
   - type: web
     name: claude-code
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     dockerfilePath: ./deploy/docker/Dockerfile
     dockerContext: .
@@ -15,7 +15,3 @@ services:
         generateValue: true
       - key: OPENCODE_DISABLE_AUTOUPDATE
         value: "true"
-    disk:
-      name: claude-code-data
-      mountPath: /var/lib/claude-code
-      sizeGB: 1
