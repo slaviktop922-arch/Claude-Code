@@ -5,9 +5,11 @@ on:
     branches:
       - add-model-comparison-pages
       - multi-platform-build
+      - render-deploy
   pull_request:
     branches:
       - add-model-comparison-pages
+      - render-deploy
   workflow_dispatch:
     inputs:
       web_url:
@@ -71,12 +73,8 @@ jobs:
           INPUT_WEB_URL: ${{ inputs.web_url }}
           REPOSITORY_WEB_URL: ${{ vars.CLAUDE_CODE_WEB_URL }}
         run: |
-          URL="${INPUT_WEB_URL:-${REPOSITORY_WEB_URL:-https://example.invalid}}"
+          URL="${INPUT_WEB_URL:-${REPOSITORY_WEB_URL:-https://claude-code-hf84.onrender.com}}"
           case "$URL" in https://*) ;; *) echo "::error::The Android app requires an HTTPS web app URL."; exit 1 ;; esac
-          if [ "$URL" = "https://example.invalid" ]; then
-            echo "::warning::No CLAUDE_CODE_WEB_URL configured. APK will build, but the app will ask for a real HTTPS deployment URL at runtime."
-            echo "No deployment URL was configured. Set repository variable CLAUDE_CODE_WEB_URL and rebuild for a ready-to-use APK." >> "$GITHUB_STEP_SUMMARY"
-          fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
