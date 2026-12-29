@@ -27,6 +27,19 @@ for (const channel of channels) {
   })
 }
 
+  test("publishes production desktop updates from this repository", async () => {
+    const previous = process.env.OPENCODE_CHANNEL
+    process.env.OPENCODE_CHANNEL = "prod"
+
+    const module = await import("./electron-builder.config.ts?publish=prod")
+    const config = module.default as Configuration
+
+    if (previous === undefined) delete process.env.OPENCODE_CHANNEL
+    else process.env.OPENCODE_CHANNEL = previous
+
+    expect(config.publish).toMatchObject({ provider: "github", owner: "slaviktop922-arch", repo: "Claude-Code", channel: "latest" })
+  })
+
 test("keeps a hidden prod launcher for old Linux pins", async () => {
   const previous = process.env.OPENCODE_CHANNEL
   process.env.OPENCODE_CHANNEL = "prod"
