@@ -153,6 +153,19 @@ jobs:
           test -s release/assets/Claude-Code-Windows.exe
           test -s release/assets/Claude-Code-Android.apk
           test -s release/assets/Claude-Code-Windows-Android.zip
+      - name: Remove obsolete release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v1.0.0 --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+            case "$asset" in
+              Claude-Code-Windows.exe|Claude-Code-Android.apk|Claude-Code-Windows-Android.zip)
+                ;;
+              *)
+                gh release delete-asset v1.0.0 "$asset" --yes
+                ;;
+            esac
+          done
       - name: Replace assets in existing release
         uses: softprops/action-gh-release@v2
         with:
