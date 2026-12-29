@@ -377,7 +377,7 @@ export function NewHome() {
   }
 
   return (
-    <div class="rounded-[10px] shadow-[var(--v2-elevation-raised)] m-2 min-h-0 lg:overflow-hidden bg-v2-background-bg-base self-stretch flex-1">
+    <div data-component="claude-home-shell" class="rounded-[10px] shadow-[var(--v2-elevation-raised)] m-2 min-h-0 lg:overflow-hidden bg-v2-background-bg-base self-stretch flex-1">
       <div class="mx-auto grid h-full w-full max-w-[1080px] grid-rows-[auto_minmax(0,1fr)_auto] gap-4 px-3 pb-3 lg:grid-cols-[280px_minmax(0,720px)] lg:grid-rows-1 lg:gap-8 lg:px-6 lg:pb-16">
         <HomeProjectColumn
           projects={projects()}
@@ -404,9 +404,31 @@ export function NewHome() {
         />
 
         <section
+          data-component="claude-home-main"
           class="min-h-0 min-w-0 flex-1 flex flex-col pt-6 lg:pt-12"
           aria-label={language.t("sidebar.project.recentSessions")}
         >
+          <div data-component="claude-home-welcome" class="mb-7 px-4 lg:mb-9 lg:px-5">
+            <div class="mb-2 text-[12px] font-medium uppercase tracking-[0.12em] text-v2-text-text-muted">
+              Claude Code workspace
+            </div>
+            <h1 class="text-[26px] leading-[1.2] tracking-[-0.7px] font-medium text-v2-text-text-base lg:text-[32px]">
+              What would you like to build?
+            </h1>
+            <p class="mt-2 max-w-[520px] text-[14px] leading-6 text-v2-text-text-muted">
+              Pick up where you left off or start a fresh coding session.
+            </p>
+            <Show when={newSessionProject()}>
+              <ButtonV2
+                data-action="home-start-session"
+                class="mt-5 h-10 rounded-xl px-4"
+                icon="edit"
+                onClick={openNewSession}
+              >
+                Start a new session
+              </ButtonV2>
+            </Show>
+          </div>
           <HomeSessionSearch
             value={state.search}
             placeholder={language.t("home.sessions.search.placeholder")}
@@ -503,6 +525,7 @@ function HomeProjectColumn(props: {
   )
   return (
     <aside
+      data-component="claude-home-sidebar"
       class="mt-6 flex min-w-0 flex-col gap-4 lg:mt-14 lg:pt-[52px]"
       aria-label={props.language.t("home.projects")}
     >

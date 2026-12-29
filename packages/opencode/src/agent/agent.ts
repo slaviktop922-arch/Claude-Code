@@ -118,6 +118,8 @@ export const layer = Layer.effect(
 
         const defaults = Permission.fromConfig({
           "*": "allow",
+          // Shell commands can have effects outside the workspace; ask before running them by default.
+          bash: "ask",
           doom_loop: "ask",
           external_directory: {
             "*": "ask",
@@ -129,6 +131,12 @@ export const layer = Layer.effect(
           // mirrors github.com/github/gitignore Node.gitignore pattern for .env files
           read: {
             "*": "allow",
+            "*.env": "ask",
+            "*.env.*": "ask",
+            "*.env.example": "allow",
+          },
+          // Keep environment files protected from accidental edits as well as reads.
+          edit: {
             "*.env": "ask",
             "*.env.*": "ask",
             "*.env.example": "allow",

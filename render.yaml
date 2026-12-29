@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: claude-code
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/docker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /global/health
+    autoDeploy: true
+    envVars:
+      - key: OPENCODE_SERVER_USERNAME
+        value: claude-code
+      - key: OPENCODE_SERVER_PASSWORD
+        generateValue: true
+      - key: OPENCODE_DISABLE_AUTOUPDATE
+        value: "true"

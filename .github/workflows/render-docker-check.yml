@@ -1,0 +1,36 @@
+name: Render Docker image check
+
+on:
+  push:
+    branches:
+      - render-deploy
+  pull_request:
+    branches:
+      - multi-platform-build
+      - main
+    paths:
+      - "deploy/docker/**"
+      - "render.yaml"
+      - ".github/workflows/render-docker-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    name: Build Render production image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: claude-code:render-check
