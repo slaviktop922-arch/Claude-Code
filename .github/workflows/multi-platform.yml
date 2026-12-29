@@ -5,9 +5,11 @@ on:
     branches:
       - add-model-comparison-pages
       - multi-platform-build
+      - android-release-signing
   pull_request:
     branches:
       - add-model-comparison-pages
+      - multi-platform-build
   workflow_dispatch:
     inputs:
       web_url:
@@ -74,8 +76,8 @@ jobs:
           URL="${INPUT_WEB_URL:-${REPOSITORY_WEB_URL:-https://example.invalid}}"
           case "$URL" in https://*) ;; *) echo "::error::The Android app requires an HTTPS web app URL."; exit 1 ;; esac
           if [ "$URL" = "https://example.invalid" ]; then
-            echo "::warning::No CLAUDE_CODE_WEB_URL configured. APK will build, but the app will ask for a real HTTPS deployment URL at runtime."
-            echo "No deployment URL was configured. Set repository variable CLAUDE_CODE_WEB_URL and rebuild for a ready-to-use APK." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No CLAUDE_CODE_WEB_URL configured. APK will ask for a real HTTPS deployment URL at runtime."
+            echo "Set repository variable CLAUDE_CODE_WEB_URL and rebuild for a ready-to-use APK." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
@@ -85,16 +87,55 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - name: Build native Kotlin Android app
+      - name: Prepare Android release signing key
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/claude-code-release.jks"
+          test -s "$RUNNER_TEMP/claude-code-release.jks"
+          echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/claude-code-release.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        if: github.event_name != 'pull_request'
+        working-directory: android
+        run: |
+          gradle --no-daemon :app:assembleRelease \
+            -PclaudeCodeWebUrl="${{ steps.web.outputs.url }}" \
+            -PreleaseKeystorePath="$ANDROID_SIGNING_STORE_FILE" \
+            -PreleaseKeystorePassword="$ANDROID_SIGNING_STORE_PASSWORD" \
+            -PreleaseKeyAlias="$ANDROID_SIGNING_KEY_ALIAS" \
+            -PreleaseKeyPassword="$ANDROID_SIGNING_KEY_PASSWORD"
+      - name: Build debug APK for pull requests
+        if: github.event_name == 'pull_request'
         working-directory: android
         run: gradle --no-daemon :app:assembleDebug -PclaudeCodeWebUrl="${{ steps.web.outputs.url }}"
       - name: Verify APK
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            test -s android/app/build/outputs/apk/debug/app-debug.apk
+          else
+            test -s android/app/build/outputs/apk/release/app-release.apk
+          fi
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: claude-code-android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -114,8 +155,9 @@ jobs:
       - name: Verify and create ZIP
         run: |
           test -n "$(find release -maxdepth 1 -type f -name '*.exe' -print -quit)"
-          test -s release/app-debug.apk
-          mv release/app-debug.apk release/Claude-Code-Android.apk
+          APK="$(find release -maxdepth 1 -type f -name 'app-release.apk' -o -name 'app-debug.apk' | head -n 1)"
+          test -s "$APK"
+          cp "$APK" release/Claude-Code-Android.apk
           cd release
           zip -9 ../Claude-Code-Windows-Android.zip ./*.exe ./Claude-Code-Android.apk
       - name: Upload combined package
