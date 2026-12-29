@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -123,3 +123,46 @@ jobs:
           path: Claude-Code-Windows-Android.zip
           if-no-files-found: error
           retention-days: 30
+
+  publish-release:
+    name: Publish all three files to GitHub Release
+    runs-on: ubuntu-latest
+    needs: [windows, android, bundle]
+    steps:
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-code-windows
+          path: release/windows
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-code-android
+          path: release/android
+      - name: Download combined ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-code-multiplatform
+          path: release/bundle
+      - name: Prepare release assets
+        run: |
+          mkdir -p release/assets
+          cp release/windows/*.exe release/assets/Claude-Code-Windows.exe
+          cp release/android/app-debug.apk release/assets/Claude-Code-Android.apk
+          cp release/bundle/Claude-Code-Windows-Android.zip release/assets/Claude-Code-Windows-Android.zip
+          test -s release/assets/Claude-Code-Windows.exe
+          test -s release/assets/Claude-Code-Android.apk
+          test -s release/assets/Claude-Code-Windows-Android.zip
+      - name: Replace assets in existing release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Claude Code v1.0.0
+          files: |
+            release/assets/Claude-Code-Windows.exe
+            release/assets/Claude-Code-Android.apk
+            release/assets/Claude-Code-Windows-Android.zip
+          overwrite_files: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
