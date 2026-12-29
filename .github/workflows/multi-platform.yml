@@ -46,7 +46,12 @@ jobs:
         env:
           OPENCODE_CHANNEL: prod
       - name: Package Windows installer
-        run: bun run --cwd packages/desktop package:win
+        shell: pwsh
+        run: |
+          Push-Location packages/desktop
+          bunx electron-builder --win --config electron-builder.config.ts --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
         env:
           OPENCODE_CHANNEL: prod
       - name: Verify installer
@@ -155,7 +160,7 @@ jobs:
       - name: Verify and create ZIP
         run: |
           test -n "$(find release -maxdepth 1 -type f -name '*.exe' -print -quit)"
-          APK="$(find release -maxdepth 1 -type f -name 'app-release.apk' -o -name 'app-debug.apk' | head -n 1)"
+          APK="$(find release -maxdepth 1 -type f \\( -name 'app-release.apk' -o -name 'app-debug.apk' \\) | head -n 1)"
           test -s "$APK"
           cp "$APK" release/Claude-Code-Android.apk
           cd release
