@@ -9,7 +9,7 @@ RUN apt-get update \
 
 COPY . .
 
-RUN bun install --frozen-lockfile
+RUN bun install
 
 ENV OPENCODE_CHANNEL=prod
 RUN bun run --cwd packages/opencode build --single --skip-install
