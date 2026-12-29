@@ -18,6 +18,9 @@ const Api = HttpApi.make("test-authorization").add(
       HttpApiEndpoint.get("probe", "/probe", {
         success: Schema.String,
       }),
+      HttpApiEndpoint.get("health", "/global/health", {
+        success: Schema.String,
+      }),
       HttpApiEndpoint.get("missing", "/missing", {
         success: Schema.String,
         error: HttpApiError.NotFound,
@@ -39,6 +42,7 @@ const ServerApi = HttpApi.make("test-server-authorization").add(
 const handlers = HttpApiBuilder.group(Api, "test", (handlers) =>
   handlers
     .handle("probe", () => Effect.succeed("ok"))
+    .handle("health", () => Effect.succeed("healthy"))
     .handle("missing", () => Effect.fail(new HttpApiError.NotFound({}))),
 )
 
@@ -75,6 +79,8 @@ const getProbe = (headers?: Record<string, string>) =>
     HttpClient.execute,
   )
 
+const getHealth = () => HttpClient.get("/global/health")
+
 describe("HttpApi authorization middleware", () => {
   it.live("allows requests when server password is not configured", () =>
     Effect.gen(function* () {
@@ -87,15 +93,18 @@ describe("HttpApi authorization middleware", () => {
 
   itSecret.live("requires configured password for basic auth", () =>
     Effect.gen(function* () {
-      const [missing, badPassword, good] = yield* Effect.all(
+      const [missing, badPassword, good, health] = yield* Effect.all(
         [
           getProbe(),
           getProbe({ authorization: basic("opencode", "wrong") }),
           getProbe({ authorization: basic("opencode", "secret") }),
+          getHealth(),
         ],
         { concurrency: "unbounded" },
       )
 
+      expect(health.status).toBe(200)
+      expect(yield* health.text).toBe("healthy")
       expect(missing.status).toBe(401)
       expect(missing.headers["www-authenticate"] ?? "").toContain("Basic")
       expect(badPassword.status).toBe(401)
