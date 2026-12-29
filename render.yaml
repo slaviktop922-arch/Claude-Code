@@ -9,9 +9,5 @@ services:
     healthCheckPath: /global/health
     autoDeploy: true
     envVars:
-      - key: OPENCODE_SERVER_USERNAME
-        value: claude-code
-      - key: OPENCODE_SERVER_PASSWORD
-        generateValue: true
       - key: OPENCODE_DISABLE_AUTOUPDATE
         value: "true"
