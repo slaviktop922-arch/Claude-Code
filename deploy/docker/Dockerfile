@@ -4,8 +4,16 @@ FROM oven/bun:1.3.14 AS build
 WORKDIR /workspace
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git python3 make g++ \
+    && apt-get install -y --no-install-recommends ca-certificates curl git python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
+
+# node-gyp's Bun-invoked downloader can fail while extracting Node headers.
+# Fetch the exact headers with the system tar and make node-gyp use them locally.
+ARG NODE_HEADERS_VERSION=24.3.0
+RUN mkdir -p /opt/node-headers \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_HEADERS_VERSION}/node-v${NODE_HEADERS_VERSION}-headers.tar.gz" \
+       | tar -xz --strip-components=1 -C /opt/node-headers
+ENV npm_config_nodedir=/opt/node-headers
 
 COPY . .
 
